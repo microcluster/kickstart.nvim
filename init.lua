@@ -83,7 +83,7 @@ vim.diagnostic.config {
   },
   virtual_text = true, -- testo inline a fine riga
   virtual_lines = false, -- testo su riga separata (alternativa, più invasiva)
-  jump = { float = true }, -- apre il float automaticamente con [d e ]d
+  jump = { on_jump = vim.diagnostic.open_float }, -- apre il float automaticamente con [d e ]d
 }
 
 -- =============================================================================
@@ -96,6 +96,16 @@ vim.api.nvim_create_autocmd('TextYankPost', {
   desc = 'Evidenzia testo copiato',
   group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
   callback = function() vim.hl.on_yank() end,
+})
+
+-- Nasconde i numeri di riga sulla schermata iniziale (quando si apre nvim senza file)
+vim.api.nvim_create_autocmd('VimEnter', {
+  callback = function()
+    if vim.fn.argc() == 0 then
+      vim.opt_local.number = false
+      vim.opt_local.relativenumber = false
+    end
+  end,
 })
 
 -- =============================================================================
@@ -170,6 +180,7 @@ require('lazy').setup({
         { '<leader>t', group = '[T]oggle' },
         { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } },
         { '<leader>d', group = '[D]ebug' },
+        { '<leader>n', group = '[N]ote' },
         { 'gr', group = 'LSP Actions', mode = { 'n' } },
       },
     },
@@ -387,7 +398,7 @@ require('lazy').setup({
       -- FIX: aggiunto stylua, black, php-cs-fixer, prettier che prima mancavano
       -- e quindi non venivano mai installati automaticamente da Mason.
       -- -----------------------------------------------------------------------
-      local ensure_installed = vim.tbl_keys(servers or {})
+      local ensure_installed = vim.tbl_keys(servers)
       vim.list_extend(ensure_installed, {
         'stylua', -- formatter per Lua
         'black', -- formatter per Python
@@ -426,13 +437,6 @@ require('lazy').setup({
         function() require('conform').format { async = true } end,
         mode = '',
         desc = '[F]ormat buffer',
-      },
-    },
-    formatters = {
-      prettier = {
-        command = '/home/andrea/.nvm/versions/node/v25.8.2/bin/prettier',
-        args = { '--write', '$FILENAME' },
-        stdin = false,
       },
     },
     opts = {
@@ -499,35 +503,6 @@ require('lazy').setup({
   },
 
   -- ---------------------------------------------------------------------------
-  -- Gruvbox Dark: colorscheme unico, sempre attivo.
-  --
-  -- Scelta motivata: la palette calda e neutra (sfondo #282828) garantisce
-  -- leggibilità stabile su display con calibrazioni diverse, senza la
-  -- sensibilità alla temperatura colore del pannello che aveva Solarized.
-  --
-  -- contrast accetta tre valori:
-  --   "hard"   → sfondo #1D2021 (quasi nero, contrasto massimo)
-  --   "medium" → sfondo #282828 (Standard — scelto per equilibrio comfort/contrasto)
-  --   "soft"   → sfondo #32302F (leggermente più chiaro, più morbido)
-  --
-  -- lazy = false e priority = 1000 assicurano che il tema venga caricato
-  -- per primo, prima di qualsiasi altro plugin che dipende dai colori.
-  -- ---------------------------------------------------------------------------
-  {
-    'ellisonleao/gruvbox.nvim',
-    lazy     = false,
-    priority = 1000,
-    opts = {
-      contrast = 'medium', -- "hard" | "medium" | "soft"
-    },
-    config = function(_, opts)
-      require('gruvbox').setup(opts)
-      vim.o.background = 'dark'
-      vim.cmd.colorscheme 'gruvbox'
-    end,
-  },
-
-  -- ---------------------------------------------------------------------------
   -- todo-comments: evidenzia tag nei commenti (TODO, FIXME, NOTE, WARN, HACK...)
   -- ---------------------------------------------------------------------------
   {
@@ -544,7 +519,7 @@ require('lazy').setup({
   --   mini.statusline → statusline minimale, mostra modo/file/posizione
   -- ---------------------------------------------------------------------------
   {
-    'nvim-mini/mini.nvim',
+    'echasnovski/mini.nvim',
     config = function()
       -- Better Around/Inside textobjects
       --
@@ -572,6 +547,15 @@ require('lazy').setup({
       statusline.setup { use_icons = vim.g.have_nerd_font }
       ---@diagnostic disable-next-line: duplicate-set-field
       statusline.section_location = function() return '%2l:%-2v / %L' end
+      ---@diagnostic disable-next-line: duplicate-set-field
+      statusline.section_filename = function()
+        local cwd = vim.fn.fnamemodify(vim.fn.getcwd(), ':t')
+        local filename = vim.fn.expand '%:.'
+        local modified = vim.bo.modified and ' [+]' or ''
+        local readonly = vim.bo.readonly and ' [-]' or ''
+        if filename == '' then filename = '[No Name]' end
+        return '[' .. cwd .. '] ' .. filename .. modified .. readonly
+      end
     end,
   },
 
@@ -579,167 +563,32 @@ require('lazy').setup({
   -- Treesitter: parsing sintattico reale del codice.
   -- Garantisce syntax highlighting preciso, indentazione corretta e text objects
   -- che capiscono la struttura del linguaggio (non semplici regex).
-  --
-  -- FIX: aggiunti 'php', 'css', 'javascript', 'python' alla lista dei parser.
-  -- Senza di essi Treesitter non colorava correttamente quei file.
   -- ---------------------------------------------------------------------------
   {
     'nvim-treesitter/nvim-treesitter',
-    lazy = false,
     build = ':TSUpdate',
-    branch = 'main',
-    config = function()
-      local parsers = {
-        -- Parser di sistema (Neovim/Lua/Markdown)
+    opts = {
+      ensure_installed = {
         'bash',
         'c',
+        'css',
         'diff',
+        'html',
+        'javascript',
         'lua',
         'luadoc',
-        'vim',
-        'vimdoc',
-        'query',
         'markdown',
         'markdown_inline',
-        -- FIX: parser per il progetto (erano mancanti)
         'php',
-        'html',
-        'css',
-        'javascript',
         'python',
-      }
-      require('nvim-treesitter').install(parsers)
-
-      -- Prova ad attaccare il parser Treesitter al buffer corrente
-      ---@param buf integer
-      ---@param language string
-      local function treesitter_try_attach(buf, language)
-        if not vim.treesitter.language.add(language) then return end
-        vim.treesitter.start(buf, language)
-
-        -- enables treesitter based folds
-        -- for more info on folds see `:help folds`
-        -- vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
-        -- vim.wo.foldmethod = 'expr'
-
-        -- check if treesitter indentation is available for this language, and if so enable it
-        -- in case there is no indent query, the indentexpr will fallback to the vim's built in one
-        local has_indent_query = vim.treesitter.query.get(language, 'indents') ~= nil
-
-        -- enables treesitter based indentation
-        if has_indent_query then vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()" end
-      end
-
-      -- Al cambio di filetype: installa il parser se disponibile, poi lo attiva
-      local available_parsers = require('nvim-treesitter').get_available()
-      vim.api.nvim_create_autocmd('FileType', {
-        callback = function(args)
-          local buf, filetype = args.buf, args.match
-          local language = vim.treesitter.language.get_lang(filetype)
-          if not language then return end
-
-          local installed = require('nvim-treesitter').get_installed 'parsers'
-          if vim.tbl_contains(installed, language) then
-            treesitter_try_attach(buf, language)
-          elseif vim.tbl_contains(available_parsers, language) then
-            require('nvim-treesitter').install(language):await(function() treesitter_try_attach(buf, language) end)
-          else
-            treesitter_try_attach(buf, language)
-          end
-        end,
-      })
-    end,
-  },
-
-  {
-    'mfussenegger/nvim-lint',
-    event = { 'BufReadPost', 'BufWritePost', 'BufNewFile' },
-    config = function()
-      local lint = require 'lint'
-
-      -- Associa ogni filetype al linter corrispondente
-      lint.linters_by_ft = {
-        php = { 'phpstan' },
-        javascript = { 'eslint' },
-        css = { 'stylelint' },
-        python = { 'ruff' },
-      }
-
-      -- Esegui il linter automaticamente dopo il salvataggio
-      -- e quando entri in un buffer già esistente
-      vim.api.nvim_create_autocmd({ 'BufWritePost', 'BufReadPost' }, {
-        callback = function() lint.try_lint() end,
-      })
-    end,
-  },
-
-  -- ---------------------------------------------------------------------------
-  -- DAP — Debug Adapter Protocol
-  --
-  -- Il debug interattivo funziona con tre componenti:
-  --   nvim-dap        → client DAP: gestisce sessioni, breakpoint, stepping
-  --   nvim-dap-ui     → interfaccia grafica con pannelli variabili/stack/ecc.
-  --   nvim-dap-python → helper che configura debugpy automaticamente
-  --
-  -- La catena di esecuzione è:
-  --   nvim-dap  →  debugpy (adapter)  →  interprete Python del progetto
-  --
-  -- debugpy deve essere installato nel venv dedicato a Neovim:
-  --   python3 -m venv ~/.venv/neovim-tools
-  --   ~/.venv/neovim-tools/bin/pip install debugpy
-  -- ---------------------------------------------------------------------------
-  {
-    'mfussenegger/nvim-dap',
-    dependencies = {
-      -- nvim-dap-ui: pannelli grafici per variabili, stack, output, breakpoint.
-      -- nvim-nio è una libreria per operazioni asincrone richiesta da dap-ui.
-      {
-        'rcarriga/nvim-dap-ui',
-        dependencies = { 'nvim-neotest/nvim-nio' },
-        config = function()
-          local dap = require 'dap'
-          local dapui = require 'dapui'
-
-          dapui.setup()
-
-          -- Apri/chiudi automaticamente i pannelli all'inizio e alla fine del debug.
-          -- I listener sono callback agganciati agli eventi del ciclo di vita DAP.
-          dap.listeners.after.event_initialized['dapui_config'] = function() dapui.open() end
-          dap.listeners.before.event_terminated['dapui_config'] = function() dapui.close() end
-          dap.listeners.before.event_exited['dapui_config'] = function() dapui.close() end
-        end,
+        'query',
+        'vim',
+        'vimdoc',
       },
-
-      -- nvim-dap-python: configura debugpy come adapter per Python.
-      -- Passiamo il Python del venv dedicato, dove debugpy è installato.
-      -- Nota: questo è il Python usato per LANCIARE debugpy, non per eseguire
-      -- il tuo codice — quello dipende dall'ambiente attivo nel terminale.
-      {
-        'mfussenegger/nvim-dap-python',
-        config = function() require('dap-python').setup(os.getenv 'HOME' .. '/.venv/neovim-tools/bin/python3', { env_file = '' }) end,
-      },
+      highlight = { enable = true },
     },
-
-    -- Keymaps del debug, tutti sotto <leader>d
-    config = function()
-      local dap = require 'dap'
-
-      -- Avvia il debug o riprende l'esecuzione dopo un breakpoint
-      vim.keymap.set('n', '<leader>dc', dap.continue, { desc = '[D]ebug: avvia/[C]ontinua' })
-      -- Step over: esegui la riga corrente, senza entrare nelle funzioni chiamate
-      vim.keymap.set('n', '<leader>do', dap.step_over, { desc = '[D]ebug: step [O]ver' })
-      -- Step into: entra dentro la funzione chiamata nella riga corrente
-      vim.keymap.set('n', '<leader>di', dap.step_into, { desc = '[D]ebug: step [I]nto' })
-      -- Step out: esci dalla funzione corrente e torna al chiamante
-      vim.keymap.set('n', '<leader>dO', dap.step_out, { desc = '[D]ebug: step [O]ut' })
-      -- Toggle breakpoint sulla riga corrente (metti se non c'è, togli se c'è)
-      vim.keymap.set('n', '<leader>db', dap.toggle_breakpoint, { desc = '[D]ebug: toggle [B]reakpoint' })
-      -- Breakpoint condizionale: si ferma solo se l'espressione è vera
-      vim.keymap.set('n', '<leader>dB', function() dap.set_breakpoint(vim.fn.input 'Condizione: ') end, { desc = '[D]ebug: [B]reakpoint condizionale' })
-      -- Termina la sessione di debug corrente
-      vim.keymap.set('n', '<leader>dt', dap.terminate, { desc = '[D]ebug: [T]ermina' })
-      -- Toggle manuale dell'interfaccia grafica (utile se si è chiusa per errore)
-      vim.keymap.set('n', '<leader>du', function() require('dapui').toggle() end, { desc = '[D]ebug: toggle [U]I' })
+    config = function(_, opts)
+      require('nvim-treesitter').setup(opts)
     end,
   },
 
@@ -749,6 +598,12 @@ require('lazy').setup({
   require 'kickstart.plugins.indent_line', -- guide di indentazione verticali
   require 'kickstart.plugins.autopairs', -- chiusura automatica di () [] {} "" ''
   require 'kickstart.plugins.gitsigns', -- keymaps aggiuntivi per gitsigns
+
+  -- ---------------------------------------------------------------------------
+  -- Plugin personalizzati (file separati in lua/custom/plugins/)
+  -- lazy.nvim scansiona la directory e carica tutti i file .lua trovati.
+  -- ---------------------------------------------------------------------------
+  { import = 'custom.plugins' },
 }, {
   -- Opzioni di lazy.nvim
   ui = {

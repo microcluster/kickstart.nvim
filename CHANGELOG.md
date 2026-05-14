@@ -181,6 +181,64 @@ Aggiunto `<leader>sc` → ricerca tra i comandi disponibili
 
 ---
 
+### Plugin aggiunto: `telekasten.nvim`
+
+Aggiunto `renerocksai/telekasten.nvim` per la gestione delle note con
+approccio Zettelkasten. Sostituisce i due keymap manuali (`<leader>ni`,
+`<leader>nn`) che erano definiti direttamente in `init.lua`.
+
+Directory di lavoro: `~/notes/` (già usata dal workflow `dev`).
+Sottodirectory create: `daily/`, `templates/`.
+
+Keymaps sotto `<leader>n`:
+
+| Keymap | Azione |
+|---|---|
+| `<leader>nf` | Trova nota (Telescope) |
+| `<leader>nd` | Nota di oggi |
+| `<leader>nn` | Nuova nota |
+| `<leader>ng` | Grep nelle note |
+| `<leader>nl` | Inserisci link |
+| `<leader>nb` | Backlinks |
+
+---
+
+### Refactor: plugin custom spostati in `lua/custom/plugins/`
+
+I plugin aggiunti al fork erano definiti direttamente in `init.lua`.
+Spostati in file dedicati seguendo il pattern suggerito da Kickstart:
+
+| File | Plugin |
+|---|---|
+| `colorscheme.lua` | `ellisonleao/gruvbox.nvim` |
+| `lint.lua` | `mfussenegger/nvim-lint` |
+| `debug.lua` | `nvim-dap` + `nvim-dap-ui` + `nvim-dap-python` |
+| `claudecode.lua` | `coder/claudecode.nvim` |
+
+`init.lua` ora contiene solo i plugin base di Kickstart.
+
+**Fix:** aggiunto `{ import = 'custom.plugins' }` al `lazy.setup`. Senza
+questa entry lazy.nvim non scansiona `lua/custom/plugins/` e i plugin
+nei file separati non venivano caricati.
+
+**Fix:** `telekasten.nvim` era finito in `lua/custom/plugins/init.lua`
+invece che nel file dedicato `telekasten.lua`. Spostato per coerenza
+con gli altri plugin custom.
+
+---
+
+### Diagnostiche: fix deprecazione `opts.jump.float`
+
+Sostituito `jump = { float = true }` con `jump = { on_jump = vim.diagnostic.open_float }`
+in `vim.diagnostic.config`. L'opzione `float` nel campo `jump` è deprecata
+e verrà rimossa in Nvim 0.14.
+
+**Nota:** `telekasten.nvim` emette un warning analogo per `vim.tbl_flatten`
+(deprecata in Nvim 0.13) — il problema è nel sorgente del plugin, non nella
+configurazione, e attende un aggiornamento upstream.
+
+---
+
 ### Ambiente di riferimento
 
 | Componente | Dettaglio |
